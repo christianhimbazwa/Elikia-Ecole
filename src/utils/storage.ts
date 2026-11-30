@@ -309,16 +309,126 @@ export function setLowBandwidthMode(enabled: boolean): void {
 }
 
 export function canUseSpeechSynthesis(): boolean {
+  if (typeof window === 'undefined') return false;
+  const win = window as unknown as { webkitAudioContext?: typeof AudioContext };
   return (
-    typeof window !== 'undefined' &&
-    ('speechSynthesis' in window || typeof Audio !== 'undefined')
+    'speechSynthesis' in window ||
+    typeof Audio !== 'undefined' ||
+    typeof AudioContext !== 'undefined' ||
+    typeof win.webkitAudioContext !== 'undefined'
   );
 }
 
+const SILENT_WAV_DATA_URL =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
 const clientAudioCache = new Map<string, string>();
-let activeHtmlAudio: HTMLAudioElement | null = null;
 let activeFetchAbort: AbortController | null = null;
 let ttsQuotaCooldownUntil = 0;
+
+let sharedAudioContext: AudioContext | null = null;
+let activeAudioSource: AudioBufferSourceNode | null = null;
+let sharedHtmlAudio: HTMLAudioElement | null = null;
+let htmlAudioUnlocked = false;
+let activeObjectUrl: string | null = null;
+let activeUtterance: SpeechSynthesisUtterance | null = null;
+let speechScheduleTimer: number | null = null;
+let speechFallbackTimer: number | null = null;
+let audioPlaybackGen = 0;
+
+function getOrCreateAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  const win = window as unknown as { webkitAudioContext?: typeof AudioContext };
+  const AudioCtx = window.AudioContext || win.webkitAudioContext;
+  if (!AudioCtx) return null;
+  if (!sharedAudioContext) {
+    try {
+      sharedAudioContext = new AudioCtx();
+    } catch {
+      return null;
+    }
+  }
+  return sharedAudioContext;
+}
+
+function getOrCreateSharedHtmlAudio(): HTMLAudioElement | null {
+  if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
+  if (!sharedHtmlAudio) {
+    const el = new Audio();
+    el.preload = 'auto';
+    el.setAttribute('playsinline', 'true');
+    el.setAttribute('webkit-playsinline', 'true');
+    (el as HTMLAudioElement & { playsInline?: boolean }).playsInline = true;
+    sharedHtmlAudio = el;
+  }
+  return sharedHtmlAudio;
+}
+
+function unlockAudioEnginesSynchronously(primeHtmlSilent: boolean): void {
+  const ctx = getOrCreateAudioContext();
+  if (ctx) {
+    try {
+      if (ctx.state === 'suspended') {
+        void ctx.resume().catch(() => {});
+      }
+      const buffer = ctx.createBuffer(1, 1, 22050);
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(ctx.destination);
+      source.start(0);
+    } catch {
+      // ignore unlock errors
+    }
+  }
+
+  if (primeHtmlSilent && !htmlAudioUnlocked) {
+    const el = getOrCreateSharedHtmlAudio();
+    if (el) {
+      try {
+        el.onended = null;
+        el.onerror = null;
+        el.src = SILENT_WAV_DATA_URL;
+        const p = el.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => {
+            htmlAudioUnlocked = true;
+          }).catch(() => {});
+        } else {
+          htmlAudioUnlocked = true;
+        }
+      } catch {
+        // ignore HTMLAudio unlock errors
+      }
+    }
+  }
+}
+
+function dataUrlToBytes(
+  dataUrlOrBase64: string
+): { bytes: Uint8Array; mime: string } | null {
+  try {
+    let mime = 'audio/wav';
+    let b64 = dataUrlOrBase64;
+    if (dataUrlOrBase64.startsWith('data:')) {
+      const commaIdx = dataUrlOrBase64.indexOf(',');
+      if (commaIdx === -1) return null;
+      const header = dataUrlOrBase64.slice(5, commaIdx);
+      const semiIdx = header.indexOf(';');
+      if (semiIdx > 0) {
+        mime = header.slice(0, semiIdx) || 'audio/wav';
+      }
+      b64 = dataUrlOrBase64.slice(commaIdx + 1);
+    }
+    const binary = atob(b64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return { bytes, mime };
+  } catch {
+    return null;
+  }
+}
 
 const BANTU_LANGUAGES = new Set([
   'swahili',
@@ -593,46 +703,99 @@ function pickMaleBrowserVoice(
 function speakWithBrowserFallback(
   text: string,
   language: string,
-  onEnd?: () => void
+  onEnd?: () => void,
+  gen?: number
 ): boolean {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
     onEnd?.();
     return false;
   }
 
+  const currentGen = gen ?? audioPlaybackGen;
+
   try {
-    window.speechSynthesis.cancel();
-    const voices = window.speechSynthesis.getVoices();
-    const { voice, isConfirmedMale } = pickMaleBrowserVoice(voices, language);
-    const vLang = voice?.lang?.toLowerCase() || '';
-    const usesNativeBantuVoice = NATIVE_BANTU_VOICE_PREFIXES.some((p) =>
-      vLang.startsWith(p)
-    );
+    const synth = window.speechSynthesis;
+    const wasBusy = synth.speaking || synth.pending;
+    if (wasBusy) {
+      synth.cancel();
+    }
 
-    const spokenText =
-      isLocalDrcAudioLanguage(language) && !usesNativeBantuVoice
-        ? transcribeBantuForFrenchFallback(text, language)
-        : cleanAudioText(text);
+    const startSpeak = () => {
+      if (currentGen !== audioPlaybackGen) return;
 
-    const utterance = new SpeechSynthesisUtterance(spokenText);
-    if (voice) {
-      utterance.voice = voice;
-      utterance.lang = voice.lang;
+      const voices = synth.getVoices();
+      const { voice, isConfirmedMale } = pickMaleBrowserVoice(voices, language);
+      const vLang = voice?.lang?.toLowerCase() || '';
+      const usesNativeBantuVoice = NATIVE_BANTU_VOICE_PREFIXES.some((p) =>
+        vLang.startsWith(p)
+      );
+
+      const spokenText =
+        isLocalDrcAudioLanguage(language) && !usesNativeBantuVoice
+          ? transcribeBantuForFrenchFallback(text, language)
+          : cleanAudioText(text);
+
+      const utterance = new SpeechSynthesisUtterance(spokenText);
+      activeUtterance = utterance;
+
+      if (voice) {
+        utterance.voice = voice;
+        utterance.lang = voice.lang;
+      } else {
+        utterance.lang =
+          language === 'anglais' || language.startsWith('en') ? 'en-US' : 'fr-FR';
+      }
+
+      // Registre masculin posé et articulation nette
+      utterance.pitch = isConfirmedMale ? 0.9 : 0.78;
+      utterance.rate = 0.88;
+
+      let finished = false;
+      const finishOnce = () => {
+        if (finished) return;
+        finished = true;
+        if (speechFallbackTimer !== null) {
+          window.clearTimeout(speechFallbackTimer);
+          speechFallbackTimer = null;
+        }
+        if (activeUtterance === utterance) {
+          activeUtterance = null;
+        }
+        if (currentGen === audioPlaybackGen) {
+          onEnd?.();
+        }
+      };
+
+      utterance.onend = finishOnce;
+      utterance.onerror = finishOnce;
+
+      // Sécurité iOS WebKit si onend ne se déclenche pas
+      const wordCount = Math.max(1, spokenText.split(/\s+/).length);
+      speechFallbackTimer = window.setTimeout(
+        finishOnce,
+        Math.min(30000, wordCount * 900 + 4500)
+      );
+
+      synth.speak(utterance);
+      if (synth.paused) {
+        try {
+          synth.resume();
+        } catch {
+          // ignore
+        }
+      }
+    };
+
+    if (wasBusy) {
+      // Sur iOS Safari, cancel() suivi immédiatement de speak() annule parfois la nouvelle lecture
+      speechScheduleTimer = window.setTimeout(() => {
+        speechScheduleTimer = null;
+        startSpeak();
+      }, 60);
     } else {
-      utterance.lang =
-        language === 'anglais' || language.startsWith('en') ? 'en-US' : 'fr-FR';
+      startSpeak();
     }
 
-    // Registre masculin posé et articulation nette
-    utterance.pitch = isConfirmedMale ? 0.9 : 0.78;
-    utterance.rate = 0.88;
-
-    if (onEnd) {
-      utterance.onend = onEnd;
-      utterance.onerror = onEnd;
-    }
-
-    window.speechSynthesis.speak(utterance);
     return true;
   } catch {
     onEnd?.();
@@ -641,22 +804,55 @@ function speakWithBrowserFallback(
 }
 
 export function stopLessonAudio(): void {
+  audioPlaybackGen += 1;
+
+  if (speechScheduleTimer !== null && typeof window !== 'undefined') {
+    window.clearTimeout(speechScheduleTimer);
+    speechScheduleTimer = null;
+  }
+  if (speechFallbackTimer !== null && typeof window !== 'undefined') {
+    window.clearTimeout(speechFallbackTimer);
+    speechFallbackTimer = null;
+  }
+  activeUtterance = null;
+
   if (activeFetchAbort) {
     activeFetchAbort.abort();
     activeFetchAbort = null;
   }
-  if (activeHtmlAudio) {
+  if (activeAudioSource) {
     try {
-      activeHtmlAudio.pause();
-      activeHtmlAudio.currentTime = 0;
+      activeAudioSource.onended = null;
+      activeAudioSource.stop();
+      activeAudioSource.disconnect();
     } catch {
       // ignore
     }
-    activeHtmlAudio = null;
+    activeAudioSource = null;
+  }
+  if (sharedHtmlAudio) {
+    try {
+      sharedHtmlAudio.onended = null;
+      sharedHtmlAudio.onerror = null;
+      sharedHtmlAudio.pause();
+      sharedHtmlAudio.currentTime = 0;
+    } catch {
+      // ignore
+    }
+  }
+  if (activeObjectUrl && typeof URL !== 'undefined') {
+    try {
+      URL.revokeObjectURL(activeObjectUrl);
+    } catch {
+      // ignore
+    }
+    activeObjectUrl = null;
   }
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
-      window.speechSynthesis.cancel();
+      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+        window.speechSynthesis.cancel();
+      }
     } catch {
       // ignore
     }
@@ -734,29 +930,133 @@ export function speakLessonAudio(
   }
 
   stopLessonAudio();
+  const currentGen = audioPlaybackGen;
 
   const cacheKey = `v2::${lang.toLowerCase()}::${cleaned}`;
   const cachedDataUrl = clientAudioCache.get(cacheKey);
 
-  const playWavDataUrl = (dataUrl: string) => {
+  // Déverrouiller AudioContext et HTMLAudio de manière synchrone dès le tap (obligatoire sur iPhone/iOS)
+  unlockAudioEnginesSynchronously(!cachedDataUrl);
+
+  const playWithAudioContext = async (
+    bytes: Uint8Array,
+    fallbackOnError: () => void
+  ): Promise<boolean> => {
+    const ctx = getOrCreateAudioContext();
+    if (!ctx) {
+      fallbackOnError();
+      return false;
+    }
     try {
-      const audio = new Audio(dataUrl);
-      activeHtmlAudio = audio;
-      audio.onended = () => {
-        if (activeHtmlAudio === audio) activeHtmlAudio = null;
-        onEnd?.();
-      };
-      audio.onerror = () => {
-        if (activeHtmlAudio === audio) activeHtmlAudio = null;
-        speakWithBrowserFallback(cleaned, lang, onEnd);
+      if (ctx.state === 'suspended') {
+        await ctx.resume();
+      }
+      if (currentGen !== audioPlaybackGen) return false;
+      const copyBuf = new ArrayBuffer(bytes.byteLength);
+      new Uint8Array(copyBuf).set(bytes);
+      const audioBuffer = await new Promise<AudioBuffer>((resolve, reject) => {
+        const res = ctx.decodeAudioData(copyBuf, resolve, reject);
+        if (res && typeof (res as Promise<AudioBuffer>).then === 'function') {
+          (res as Promise<AudioBuffer>).then(resolve, reject);
+        }
+      });
+      if (currentGen !== audioPlaybackGen) return false;
+
+      const source = ctx.createBufferSource();
+      source.buffer = audioBuffer;
+      source.connect(ctx.destination);
+      activeAudioSource = source;
+      source.onended = () => {
+        if (activeAudioSource === source) activeAudioSource = null;
+        if (currentGen === audioPlaybackGen) onEnd?.();
       };
       onReadyToPlay?.();
-      void audio.play().catch(() => {
-        if (activeHtmlAudio === audio) activeHtmlAudio = null;
-        speakWithBrowserFallback(cleaned, lang, onEnd);
-      });
+      source.start(0);
+      return true;
     } catch {
-      speakWithBrowserFallback(cleaned, lang, onEnd);
+      if (currentGen === audioPlaybackGen) {
+        fallbackOnError();
+      }
+      return false;
+    }
+  };
+
+  const playWavDataUrl = (dataUrl: string) => {
+    if (currentGen !== audioPlaybackGen) return;
+
+    const decoded = dataUrlToBytes(dataUrl);
+    if (!decoded) {
+      onReadyToPlay?.();
+      speakWithBrowserFallback(cleaned, lang, onEnd, currentGen);
+      return;
+    }
+
+    const fallbackToWebAudio = () => {
+      if (currentGen !== audioPlaybackGen) return;
+      void playWithAudioContext(decoded.bytes, () => {
+        onReadyToPlay?.();
+        speakWithBrowserFallback(cleaned, lang, onEnd, currentGen);
+      });
+    };
+
+    const el = getOrCreateSharedHtmlAudio();
+    if (!el || typeof URL === 'undefined') {
+      fallbackToWebAudio();
+      return;
+    }
+
+    try {
+      if (activeObjectUrl) {
+        URL.revokeObjectURL(activeObjectUrl);
+        activeObjectUrl = null;
+      }
+      const blob = new Blob([decoded.bytes.buffer as ArrayBuffer], {
+        type: decoded.mime || 'audio/wav',
+      });
+      const blobUrl = URL.createObjectURL(blob);
+      activeObjectUrl = blobUrl;
+
+      let settled = false;
+      el.onended = () => {
+        if (settled) return;
+        settled = true;
+        if (activeObjectUrl === blobUrl) {
+          URL.revokeObjectURL(blobUrl);
+          activeObjectUrl = null;
+        }
+        if (currentGen === audioPlaybackGen) onEnd?.();
+      };
+      el.onerror = () => {
+        if (settled) return;
+        settled = true;
+        if (activeObjectUrl === blobUrl) {
+          URL.revokeObjectURL(blobUrl);
+          activeObjectUrl = null;
+        }
+        fallbackToWebAudio();
+      };
+
+      el.src = blobUrl;
+      el.load();
+      onReadyToPlay?.();
+      const playPromise = el.play();
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise
+          .then(() => {
+            htmlAudioUnlocked = true;
+          })
+          .catch(() => {
+            if (settled) return;
+            settled = true;
+            if (activeObjectUrl === blobUrl) {
+              URL.revokeObjectURL(blobUrl);
+              activeObjectUrl = null;
+            }
+            fallbackToWebAudio();
+          });
+      }
+    } catch {
+      fallbackToWebAudio();
     }
   };
 
@@ -765,12 +1065,18 @@ export function speakLessonAudio(
     return true;
   }
 
+  const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
+  if (!isOnline || typeof fetch === 'undefined') {
+    onReadyToPlay?.();
+    return speakWithBrowserFallback(cleaned, lang, onEnd, currentGen);
+  }
+
   const controller = new AbortController();
   activeFetchAbort = controller;
 
   void (async () => {
     const persisted = await getPersistentAudioClip(cacheKey);
-    if (controller.signal.aborted) return;
+    if (controller.signal.aborted || currentGen !== audioPlaybackGen) return;
     if (persisted) {
       if (clientAudioCache.size >= 80) {
         const firstKey = clientAudioCache.keys().next().value;
@@ -781,10 +1087,9 @@ export function speakLessonAudio(
       return;
     }
 
-    const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
-    if (!isOnline || typeof fetch === 'undefined' || Date.now() < ttsQuotaCooldownUntil) {
+    if (Date.now() < ttsQuotaCooldownUntil) {
       onReadyToPlay?.();
-      speakWithBrowserFallback(cleaned, lang, onEnd);
+      speakWithBrowserFallback(cleaned, lang, onEnd, currentGen);
       return;
     }
 
@@ -795,7 +1100,7 @@ export function speakLessonAudio(
         body: JSON.stringify({ text: cleaned, language: lang }),
         signal: controller.signal,
       });
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || currentGen !== audioPlaybackGen) return;
       if (res.status === 429) {
         ttsQuotaCooldownUntil = Date.now() + 60_000;
         throw new Error('HTTP 429');
@@ -807,7 +1112,7 @@ export function speakLessonAudio(
         audioBase64?: string;
         mimeType?: string;
       };
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || currentGen !== audioPlaybackGen) return;
       if (!data.audioBase64) {
         throw new Error('Empty audio payload');
       }
@@ -823,12 +1128,13 @@ export function speakLessonAudio(
     } catch (err) {
       if (
         controller.signal.aborted ||
+        currentGen !== audioPlaybackGen ||
         (err instanceof Error && err.name === 'AbortError')
       ) {
         return;
       }
       onReadyToPlay?.();
-      speakWithBrowserFallback(cleaned, lang, onEnd);
+      speakWithBrowserFallback(cleaned, lang, onEnd, currentGen);
     } finally {
       if (activeFetchAbort === controller) {
         activeFetchAbort = null;
