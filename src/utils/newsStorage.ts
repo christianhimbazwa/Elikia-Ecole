@@ -1,13 +1,28 @@
 import { getDailyOfflineNewsArticles } from '../data/newsData';
 import { NewsArticle } from '../types/education';
 
-const LIVE_NEWS_CACHE_KEY = 'elikia_live_news_rdc_v3';
+const LIVE_NEWS_CACHE_KEY = 'elikia_live_news_rdc_v4';
 const CLIENT_NEWS_TTL_MS = 10 * 60 * 1000;
 
 interface CachedNewsBundle {
   updatedAt: number;
   dayKey: string;
   items: NewsArticle[];
+}
+
+function normalizeArticleMedia(item: NewsArticle): NewsArticle {
+  const fixUrl = (u?: string) =>
+    u
+      ? u.replace(
+          /^http:\/\/(images\.euronews\.com|fr\.africanews\.com|actualite\.cd|habarirdc\.net)/i,
+          'https://$1'
+        )
+      : u;
+  return {
+    ...item,
+    imageUrl: fixUrl(item.imageUrl),
+    sourceUrl: fixUrl(item.sourceUrl) || item.sourceUrl,
+  };
 }
 
 export function getClientKinshasaDayKey(ms = Date.now()): string {
@@ -42,7 +57,7 @@ export function getCachedPublications(): NewsArticle[] {
     if (!raw) return getDailyOfflineNewsArticles();
     const parsed = JSON.parse(raw) as CachedNewsBundle;
     if (Array.isArray(parsed?.items) && parsed.items.length > 0) {
-      return parsed.items;
+      return parsed.items.map(normalizeArticleMedia);
     }
   } catch {
     // ignore storage errors
@@ -98,10 +113,11 @@ export async function fetchLatestPublications(forceRefresh = false): Promise<{
       dayKey?: string;
     };
     if (Array.isArray(data.items) && data.items.length > 0) {
+      const normalized = data.items.map(normalizeArticleMedia);
       const bundle: CachedNewsBundle = {
         updatedAt: Date.now(),
         dayKey: data.dayKey || currentDayKey,
-        items: data.items,
+        items: normalized,
       };
       try {
         localStorage.setItem(LIVE_NEWS_CACHE_KEY, JSON.stringify(bundle));
@@ -109,7 +125,7 @@ export async function fetchLatestPublications(forceRefresh = false): Promise<{
         // ignore quota limits
       }
       return {
-        items: data.items,
+        items: normalized,
         isLive: true,
         dayKey: bundle.dayKey,
       };

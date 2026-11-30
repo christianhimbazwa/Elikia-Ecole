@@ -2216,10 +2216,52 @@ export function createApiApp() {
     items: LiveNewsItem[];
   };
 
-  const NEWS_DISK_CACHE_FILE = '/tmp/elikia-news-cache-v2/rdc-latest.json';
+  const NEWS_DISK_CACHE_FILE = '/tmp/elikia-news-cache-v3/rdc-latest.json';
   const NEWS_CACHE_TTL_MS = 15 * 60 * 1000;
   let newsMemoryCache: NewsCacheEntry | null = null;
   let activeNewsRefreshPromise: Promise<NewsCacheEntry | null> | null = null;
+
+  function normalizeHttpsMediaUrl(raw?: string | null): string | null {
+    const safe = safeHttpUrl(raw);
+    if (!safe) return null;
+    return safe.replace(
+      /^http:\/\/(images\.euronews\.com|fr\.africanews\.com|actualite\.cd|habarirdc\.net|i\d?\.ytimg\.com)/i,
+      'https://$1'
+    );
+  }
+
+  async function fetchAllowlistedOgImage(
+    articleUrl: string,
+    allowedHostSuffix: string
+  ): Promise<string | null> {
+    try {
+      const parsed = new URL(articleUrl);
+      if (
+        parsed.protocol !== 'https:' ||
+        !(
+          parsed.hostname === allowedHostSuffix ||
+          parsed.hostname.endsWith(`.${allowedHostSuffix}`)
+        )
+      ) {
+        return null;
+      }
+      const resp = await fetch(articleUrl, {
+        headers: {
+          'User-Agent': 'ElikiaEcoleApp/1.0 (+https://elikia-ecole.local)',
+        },
+        signal: AbortSignal.timeout(3000),
+      });
+      if (!resp.ok) return null;
+      const html = await resp.text();
+      const match = html.match(
+        /property=["']og:image["'][^>]+content=["']([^"']+)["']|content=["']([^"']+)["'][^>]+property=["']og:image["']/i
+      );
+      const rawOg = match?.[1] || match?.[2];
+      return normalizeHttpsMediaUrl(rawOg);
+    } catch {
+      return null;
+    }
+  }
 
   function getKinshasaDayKey(ms = Date.now()): string {
     try {
@@ -2333,22 +2375,25 @@ export function createApiApp() {
       defaultSection: 'sante' | 'langue' | 'culture' | 'technologie';
       kind: 'rss' | 'youtube';
       requireDrcMatch: boolean;
+      ogHostSuffix?: string;
     };
 
     const feeds: LiveFeedSource[] = [
       {
-        url: 'https://www.rfi.fr/fr/tag/rdc/rss',
-        sourceName: 'RFI · RDC',
+        url: 'https://actualite.cd/rss.xml',
+        sourceName: 'Actualite.cd · RDC',
         defaultSection: 'culture',
         kind: 'rss',
         requireDrcMatch: true,
+        ogHostSuffix: 'actualite.cd',
       },
       {
-        url: 'https://www.france24.com/fr/tag/rd-congo/rss',
-        sourceName: 'France 24 · RDC',
-        defaultSection: 'culture',
+        url: 'https://habarirdc.net/feed/',
+        sourceName: 'Habari RDC',
+        defaultSection: 'langue',
         kind: 'rss',
-        requireDrcMatch: true,
+        requireDrcMatch: false,
+        ogHostSuffix: 'habarirdc.net',
       },
       {
         url: 'https://www.youtube.com/feeds/videos.xml?channel_id=UCr97x1eZC2B78Dke6DHRGqg',
@@ -2432,7 +2477,7 @@ export function createApiApp() {
               entry.match(/<media:thumbnail[^>]+url="([^"]+)"/i)?.[1]?.trim() ||
               `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
             const thumb =
-              safeHttpUrl(rawThumb) ||
+              normalizeHttpsMediaUrl(rawThumb) ||
               `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
             const publishedMs = Date.parse(publishedRaw);
             const publishedIso = Number.isFinite(publishedMs)
@@ -2466,13 +2511,21 @@ export function createApiApp() {
         }
 
         const items = xml.match(/<item>[\s\S]*?<\/item>/gi) ?? [];
-        for (const item of items.slice(0, 12)) {
+        const candidates: Array<{
+          title: string;
+          link: string;
+          summary: string;
+          pubRaw: string;
+          inlineImg: string | null;
+        }> = [];
+
+        for (const item of items.slice(0, 10)) {
           const rawTitle = item.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? '';
           const title = stripHtmlTags(rawTitle);
           const rawLink = stripHtmlTags(
             item.match(/<link[^>]*>([\s\S]*?)<\/link>/i)?.[1] ?? ''
           );
-          const link = safeHttpUrl(rawLink);
+          const link = normalizeHttpsMediaUrl(rawLink);
           const rawDesc =
             item.match(/<description[^>]*>([\s\S]*?)<\/description>/i)?.[1] ?? '';
           const summary = stripHtmlTags(rawDesc).slice(0, 230);
@@ -2488,34 +2541,53 @@ export function createApiApp() {
             item.match(/<enclosure[^>]+url=["']([^"']+)["']/i)?.[1] ||
             rawDesc.match(/<img[^>]+src=["']([^"']+)["']/i)?.[1];
 
-          const imageUrl = safeHttpUrl(thumbAttr);
-          if (!imageUrl) continue;
+          const inlineImg = normalizeHttpsMediaUrl(thumbAttr);
+          if (!inlineImg && !feed.ogHostSuffix) continue;
 
-          const publishedMs = Date.parse(pubRaw);
+          candidates.push({ title, link, summary, pubRaw, inlineImg });
+          if (candidates.length >= 4 && !inlineImg) break;
+        }
+
+        const resolvedImages = await Promise.all(
+          candidates.map((c) =>
+            c.inlineImg
+              ? Promise.resolve(c.inlineImg)
+              : feed.ogHostSuffix
+              ? fetchAllowlistedOgImage(c.link, feed.ogHostSuffix)
+              : Promise.resolve(null)
+          )
+        );
+
+        candidates.forEach((c, idx) => {
+          const imageUrl = resolvedImages[idx];
+          if (!imageUrl) return;
+
+          const publishedMs = Date.parse(c.pubRaw);
           const publishedIso = Number.isFinite(publishedMs)
             ? new Date(publishedMs).toISOString()
             : new Date().toISOString();
 
           const sectionId = classifyNewsSection(
-            `${title} ${summary}`,
+            `${c.title} ${c.summary}`,
             feed.defaultSection
           );
 
-          const hash = crypto.createHash('sha1').update(link).digest('hex').slice(0, 10);
+          const hash = crypto.createHash('sha1').update(c.link).digest('hex').slice(0, 10);
           parsed.push({
             id: `rss-${hash}`,
             sectionId,
-            title,
-            summary: summary || title,
+            title: c.title,
+            summary: c.summary || c.title,
             sourceName: feed.sourceName,
-            sourceUrl: link,
+            sourceUrl: c.link,
             publishedLabel: formatFrenchNewsDate(publishedIso),
             publishedAt: publishedIso,
             imageUrl,
             mediaType: 'image',
             isLive: true,
           });
-        }
+        });
+
         return parsed;
       })
     );

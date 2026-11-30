@@ -1,105 +1,111 @@
-import santeImg from '../assets/images/section_sante_1794742376989.jpg';
-import langueImg from '../assets/images/section_langue_1794742377374.jpg';
-import cultureImg from '../assets/images/section_culture_1794742378309.jpg';
-import techImg from '../assets/images/section_technologie_1794742377885.jpg';
 import { NewsArticle } from '../types/education';
 
 export const NEWS_ARTICLES: NewsArticle[] = [
   {
-    id: 'news-1',
-    sectionId: 'sante',
-    title: 'Prévention du paludisme en RDC : renforcer l’usage des moustiquaires',
-    summary:
-      'Les campagnes communautaires en RDC rappellent l’importance de dormir sous moustiquaire imprégnée et d’éliminer les eaux stagnantes autour des parcelles en saison des pluies.',
-    sourceName: 'Radio Okapi · Santé',
-    sourceUrl: 'https://www.radiookapi.net',
-    publishedLabel: 'Édition RDC · Santé',
-    imageUrl: santeImg,
-    mediaType: 'image',
-  },
-  {
-    id: 'news-2',
-    sectionId: 'technologie',
-    title: 'Mobile Money en RDC : les bons réflexes contre les faux SMS',
-    summary:
-      'Les opérateurs télécoms sensibilisent les utilisateurs à vérifier leur solde réel par USSD et à ne jamais communiquer leur code PIN à un appelant inconnu.',
-    sourceName: 'Actualité Numérique RDC',
-    sourceUrl: 'https://www.radiookapi.net',
-    publishedLabel: 'Édition RDC · Numérique',
-    imageUrl: techImg,
-    mediaType: 'image',
-  },
-  {
-    id: 'news-3',
-    sectionId: 'langue',
-    title: 'Multilinguisme scolaire en RDC : lingala, swahili, kikongo, tshiluba et français',
-    summary:
-      'Plusieurs ateliers pédagogiques encouragent l’apprentissage progressif des langues nationales aux côtés du français et de l’anglais pour faciliter l’accès aux métiers.',
-    sourceName: 'Éducation & Langues Congo',
-    sourceUrl: 'https://www.unesco.org',
-    publishedLabel: 'Édition RDC · Éducation',
-    imageUrl: langueImg,
-    mediaType: 'image',
-  },
-  {
-    id: 'news-4',
+    id: 'real-drc-img-1',
     sectionId: 'culture',
-    title: 'La rumba congolaise et les arts du raphia transmis aux jeunes générations',
+    title: 'RDC : Goma en blanc, la jeunesse fait la fête et appelle à la paix',
     summary:
-      'Des centres culturels de Kinshasa, Lubumbashi et Kananga organisent des rencontres autour du patrimoine musical et des motifs géométriques kuba.',
-    sourceName: 'Patrimoine Culturel Congo',
-    sourceUrl: 'https://www.unesco.org',
-    publishedLabel: 'Édition RDC · Culture',
-    imageUrl: cultureImg,
+      'À Goma, des milliers de jeunes et d’artistes congolais se sont rassemblés tout de blanc vêtus lors du festival annuel dédié à la paix et à la cohésion sociale dans l’Est de la RDC.',
+    sourceName: 'Africanews · RDC',
+    sourceUrl:
+      'https://fr.africanews.com/2026/11/30/rdc-goma-en-blanc-la-jeunesse-fait-la-fete-et-appelle-a-la-paix/',
+    publishedLabel: 'RDC · Culture',
+    imageUrl:
+      'https://images.euronews.com/articles/stories/10/01/34/69/640x360_cmsv2_f34e1f32-9576-5e4d-ac99-e906a3b9021a-10013469.jpg?1796019865',
     mediaType: 'image',
   },
   {
-    id: 'news-5',
-    sectionId: 'sante',
-    title: 'Eau potable et hygiène scolaire dans les provinces de la RDC',
-    summary:
-      'Les points de lavage des mains et la chloration de l’eau restent les gestes les plus efficaces pour protéger les élèves contre les maladies hydriques.',
-    sourceName: 'Santé Publique RDC',
-    sourceUrl: 'https://www.radiookapi.net',
-    publishedLabel: 'Édition RDC · Santé',
-    imageUrl: santeImg,
-    mediaType: 'image',
-  },
-  {
-    id: 'news-6',
-    sectionId: 'culture',
-    title: 'Bukavu, Goma et Uvira : valoriser les littératures orales de l’Est',
-    summary:
-      'Des cercles de lecture recueillent proverbes mashi, kibembe, kihavu et kifuliiru pour les transmettre aux collégiens et lycéens.',
-    sourceName: 'Patrimoine Est RDC',
-    sourceUrl: 'https://www.unesco.org',
-    publishedLabel: 'Édition RDC · Culture',
-    imageUrl: cultureImg,
-    mediaType: 'image',
-  },
-  {
-    id: 'news-7',
+    id: 'real-drc-vid-1',
     sectionId: 'technologie',
-    title: 'Économiser ses mégas et apprendre hors-ligne en RDC',
+    title: 'MardiLARSI : Nouveaux métiers de la communication en RDC et compétences numériques',
     summary:
-      'Télécharger ses cours en mode léger permet aux étudiants de Kinshasa jusqu’aux territoires ruraux de réviser sans consommer de forfait mobile.',
-    sourceName: 'Numérique Éducatif RDC',
-    sourceUrl: 'https://www.radiookapi.net',
-    publishedLabel: 'Édition RDC · Numérique',
-    imageUrl: techImg,
+      'Reportage vidéo d’Actualite.cd consacré à l’évolution des métiers de la communication, du journalisme digital et des outils numériques pour les jeunes professionnels en RDC.',
+    sourceName: 'Actualite.cd · Vidéo RDC',
+    sourceUrl: 'https://www.youtube.com/watch?v=_F4xfpg9RtQ',
+    publishedLabel: 'Vidéo · Numérique RDC',
+    imageUrl: 'https://i4.ytimg.com/vi/_F4xfpg9RtQ/hqdefault.jpg',
+    videoEmbedUrl: 'https://www.youtube-nocookie.com/embed/_F4xfpg9RtQ?autoplay=1&rel=0',
+    mediaType: 'video',
+  },
+  {
+    id: 'real-drc-img-2',
+    sectionId: 'sante',
+    title: 'Santé en RDC : mobilisation et suivi humanitaire pour protéger les familles',
+    summary:
+      'Les équipes sanitaires et partenaires humanitaires renforcent la prévention, la prise en charge médicale et la sensibilisation communautaire dans les provinces de l’Est de la RDC.',
+    sourceName: 'ONU Info · RDC',
+    sourceUrl: 'https://news.un.org/fr/tags/republique-democratique-du-congo',
+    publishedLabel: 'RDC · Santé',
+    imageUrl:
+      'https://global.unitednations.entermediadb.net/assets/mediadb/services/module/asset/downloads/preset/Collections/Embargoed/2026/08/26-08-2026-UNOCHA-DR-Congo-ebola-03.jpg/image560x340cropped.jpg',
     mediaType: 'image',
   },
   {
-    id: 'news-8',
-    sectionId: 'langue',
-    title: 'Lecture et rédaction en français professionnel pour les jeunes diplômés',
+    id: 'real-drc-vid-2',
+    sectionId: 'culture',
+    title: 'Top Congo FM : Modèle ya Mboka na Biso — Débats et vie quotidienne en RDC',
     summary:
-      'Rédiger un CV clair et maîtriser la conjugaison ouvrent davantage d’opportunités dans les entreprises et ONG en RDC.',
-    sourceName: 'Éducation RDC',
-    sourceUrl: 'https://www.unesco.org',
-    publishedLabel: 'Édition RDC · Langues',
-    imageUrl: langueImg,
+      'Émission vidéo intégrale de Top Congo FM consacrée à l’actualité citoyenne, économique et sociale en République démocratique du Congo.',
+    sourceName: 'Top Congo FM · Vidéo RDC',
+    sourceUrl: 'https://www.youtube.com/watch?v=lnAfUhMLC70',
+    publishedLabel: 'Vidéo · Société RDC',
+    imageUrl: 'https://i1.ytimg.com/vi/lnAfUhMLC70/hqdefault.jpg',
+    videoEmbedUrl: 'https://www.youtube-nocookie.com/embed/lnAfUhMLC70?autoplay=1&rel=0',
+    mediaType: 'video',
+  },
+  {
+    id: 'real-drc-img-3',
+    sectionId: 'langue',
+    title: 'Éducation et protection citoyenne en RDC : sensibilisation dans les communautés',
+    summary:
+      'Récits et reportages de terrain des jeunes journalistes congolais sur la dignité, l’éducation et les droits des femmes et des jeunes à travers les provinces de la RDC.',
+    sourceName: 'Habari RDC · Société',
+    sourceUrl: 'https://habarirdc.net/',
+    publishedLabel: 'RDC · Société',
+    imageUrl:
+      'https://habarirdc.net/wp-content/uploads/2026/11/femme-et-homme-afro1.jpg',
     mediaType: 'image',
+  },
+  {
+    id: 'real-drc-vid-3',
+    sectionId: 'culture',
+    title: 'Top Congo FM : Le Journal complet de la RDC',
+    summary:
+      'Toute l’actualité nationale et provinciale de la République démocratique du Congo présentée en vidéo par la rédaction de Top Congo FM.',
+    sourceName: 'Top Congo FM · Vidéo RDC',
+    sourceUrl: 'https://www.youtube.com/watch?v=9vxco6rhWuw',
+    publishedLabel: 'Vidéo · Journal RDC',
+    imageUrl: 'https://i2.ytimg.com/vi/9vxco6rhWuw/hqdefault.jpg',
+    videoEmbedUrl: 'https://www.youtube-nocookie.com/embed/9vxco6rhWuw?autoplay=1&rel=0',
+    mediaType: 'video',
+  },
+  {
+    id: 'real-drc-img-4',
+    sectionId: 'sante',
+    title: 'Est de la RDC : situation humanitaire et vigilance sanitaire à Beni et Bunia',
+    summary:
+      'Suivi sur le terrain des initiatives locales de sécurité sanitaire, de protection des centres de soins et de soutien aux populations déplacées en RDC.',
+    sourceName: 'Africanews · RDC',
+    sourceUrl:
+      'https://fr.africanews.com/2026/11/30/arret-sur-images-du-30-novembre-2026-des-casques-bleus-en-patrouille-en-rdc/',
+    publishedLabel: 'RDC · Info',
+    imageUrl:
+      'https://images.euronews.com/articles/stories/10/01/40/03/640x360_cmsv2_25711838-331e-5b31-aac5-d7cae8f7dbac-10014003.jpg?1796037612',
+    mediaType: 'image',
+  },
+  {
+    id: 'real-drc-vid-4',
+    sectionId: 'sante',
+    title: 'Riposte sanitaire en RDC : reportage vidéo d’Africanews sur les enjeux de santé',
+    summary:
+      'Analyse vidéo consacrée à la lutte contre les épidémies et au renforcement de la réponse médicale communautaire en République démocratique du Congo.',
+    sourceName: 'Africanews · Vidéo RDC',
+    sourceUrl: 'https://www.youtube.com/watch?v=8MD7Z3Xu9iQ',
+    publishedLabel: 'Vidéo · Santé RDC',
+    imageUrl: 'https://i1.ytimg.com/vi/8MD7Z3Xu9iQ/hqdefault.jpg',
+    videoEmbedUrl: 'https://www.youtube-nocookie.com/embed/8MD7Z3Xu9iQ?autoplay=1&rel=0',
+    mediaType: 'video',
   },
 ];
 
@@ -109,6 +115,6 @@ export function getDailyOfflineNewsArticles(): NewsArticle[] {
   const dayOfYear = Math.floor(
     (now.getTime() - startOfYear.getTime()) / (24 * 60 * 60 * 1000)
   );
-  const shift = dayOfYear % NEWS_ARTICLES.length;
+  const shift = (dayOfYear % 4) * 2;
   return [...NEWS_ARTICLES.slice(shift), ...NEWS_ARTICLES.slice(0, shift)];
 }
