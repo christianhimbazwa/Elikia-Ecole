@@ -1,0 +1,6 @@
+{
+  "name": "Elikia École",
+  "description": "École en ligne mobile-first et légère pour la République Démocratique du Congo : Santé, Langue, Culture et Technologie.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
